@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Closed-Loop Restructuring Network</title>
+    <!-- Include vis-network for interactive graph rendering -->
+    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <!-- Include Tailwind CSS for modern, clean UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #0f172a; /* Slate 900 */
+            color: #f8fafc;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+        #network-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 1rem;
+            left: 1rem;
+            z-index: 10;
+            pointer-events: none;
+        }
+        .interactive-panel {
+            pointer-events: auto;
+            background: rgba(30, 41, 59, 0.85); /* Slate 800 with opacity */
+            backdrop-filter: blur(10px);
+            border: 1px solid #334155; /* Slate 700 */
+            border-radius: 0.75rem;
+            padding: 1.25rem;
+            max-width: 24rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 0.5rem;
+            font-size: 0.875rem;
+        }
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            margin-right: 0.75rem;
+        }
+        /* Custom scrollbar for panel if needed */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+    <!-- UI Overlay -->
+    <div id="ui-layer" class="flex flex-col gap-4">
+        <div class="interactive-panel">
+            <h1 class="text-xl font-bold mb-2 text-white">Closed-Loop Synergy Map</h1>
+            <p class="text-xs text-slate-300 mb-4 leading-relaxed">
+                Visualizing the flow of capital, goods, and data across the 7 Target Matrix synergies. 
+                Risk is isolated via Project Swarn (Escrow), and IP is secured via Vidur (Orchestration).
+            </p>
+            
+            <h2 class="text-sm font-semibold mb-2 border-b border-slate-600 pb-1">Legend (Nodes)</h2>
+            <div class="legend-item"><div class="legend-color" style="background: #eab308;"></div> Core Financial/Tech (Facility, Swarn, Vidur)</div>
+            <div class="legend-item"><div class="legend-color" style="background: #ef4444;"></div> Distressed Seller (Manufacturer / Subcontractor)</div>
+            <div class="legend-item"><div class="legend-color" style="background: #f97316;"></div> Distressed Buyer (Prime Contractor)</div>
+            <div class="legend-item"><div class="legend-color" style="background: #22c55e;"></div> Ultimate Offtaker (AAA / Sovereign)</div>
+
+            <h2 class="text-sm font-semibold mt-4 mb-2 border-b border-slate-600 pb-1">Edges (Flows)</h2>
+            <div class="text-xs text-slate-300 space-y-1">
+                <p><span class="text-blue-400 font-bold">Blue:</span> Capital / Payments (Swarn Escrow routing)</p>
+                <p><span class="text-gray-400 font-bold">Gray:</span> Physical Goods / Assembly / Delivery</p>
+                <p><span class="text-purple-400 font-bold">Purple:</span> Data / IP Lock (Vidur Orchestration)</p>
+            </div>
+            
+            <div class="mt-4 pt-4 border-t border-slate-600">
+                <button id="stabilizeBtn" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-semibold py-2 px-4 rounded transition-colors text-sm">
+                    Re-stabilize Network Physics
+                </button>
+            </div>
+        </div>
+
+        <!-- NEW NODE DETAILS PANEL -->
+        <div id="node-details-panel" class="hidden interactive-panel mt-2 shadow-lg ring-1 ring-blue-500/30 transition-all duration-300">
+            <h2 id="detail-title" class="text-base font-bold text-white mb-1 border-b border-slate-600 pb-1">Node Details</h2>
+            <div id="detail-content" class="text-sm text-slate-300 space-y-3 mt-2">
+                <!-- Content injected via JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Zoom Controls -->
+    <div class="absolute bottom-6 right-6 flex flex-col gap-2 z-10 interactive-panel !p-2 !w-auto">
+        <button id="zoomInBtn" class="bg-slate-700 hover:bg-slate-500 w-10 h-10 rounded text-white font-bold text-xl flex items-center justify-center shadow transition-colors" title="Zoom In">+</button>
+        <button id="zoomOutBtn" class="bg-slate-700 hover:bg-slate-500 w-10 h-10 rounded text-white font-bold text-xl flex items-center justify-center shadow transition-colors" title="Zoom Out">-</button>
+        <button id="fitBtn" class="bg-slate-700 hover:bg-slate-500 w-10 h-10 rounded text-white font-bold text-xs flex items-center justify-center shadow transition-colors" title="Fit to Screen">FIT</button>
+    </div>
+
+    <!-- Network Graph Container -->
+    <div id="network-container"></div>
+
+    <script>
+        // --- DATA DEFINITION ---
+        
+        // Define Nodes based on the Target Acquisition Matrix
+        const nodesData = [
+            // CORE ARCHITECTURE
+            { id: 'funder', label: '$50M Directed\nFacility', group: 'core', shape: 'hexagon', size: 35, font: {size: 16, bold: true}, title: 'Primary Capital Source', details: 'The origin of the liquidity injection. Ring-fenced from legacy debt.', transactions: 'Deploys Series A, B, and C tranches via Swarn Escrow.' },
+            { id: 'swarn', label: 'Project Swarn\n(Tripartite Escrow)', group: 'core', shape: 'database', size: 40, font: {size: 16, bold: true}, title: 'Sovereign-Neutral Financial Isolation Layer', details: 'A bankruptcy-remote Special Purpose Vehicle (SPV) that legally isolates funds from the distressed parties\' creditors.', transactions: 'Routes raw material LCs directly to vendors. Collects final payout from Ultimate Offtaker.' },
+            { id: 'vidur', label: 'Vidur Orchestration\n(Zero-Trust Lock)', group: 'core', shape: 'diamond', size: 30, font: {size: 14, bold: true}, title: 'Cryptographic IP Protection & Hardware Flashing', details: 'Deep-tech security layer preventing IP theft at distressed factory floors.', transactions: 'Injects firmware/CAD files securely. Can remotely brick machinery upon default.' },
+
+            // SYNERGY 1: ASEAN Infrastructure
+            { id: 's1_seller', label: 'SCIB\n(Precast Concrete)', group: 'seller', title: 'Idle batching plants, low working capital', turnover: 'RM 145M - 170M', loss: 'RM 22M - 28M', details: 'Owns heavy precast concrete & IBS plants. Bleeding cash due to high fixed overheads and low volume.', transactions: 'Receives direct materials (cement/steel). Manufactures Precast Pillars.' },
+            { id: 's1_buyer', label: 'Ekovest Bhd\n(Prime Contractor)', group: 'buyer', title: 'High order book, severe liquidity bottleneck', turnover: 'RM 1.0B+', loss: 'RM 100M - 120M', details: 'Holds massive toll road & rail concessions but highly leveraged. Cannot fund subcontractors upfront.', transactions: 'Installs SCIB pillars at mega-sites. Secures sovereign milestone payments.' },
+            { id: 's1_offtaker', label: 'Govt of Malaysia\n(MRT Corp)', group: 'offtaker', shape: 'star', title: 'AAA Sovereign Offtaker', details: 'Ultimate issuer of the mega-contract.', transactions: 'Wires final project milestone payments directly to Swarn Escrow.' },
+
+            // SYNERGY 2: Global Defense
+            { id: 's2_seller', label: 'Air Industries\n(CNC Machining)', group: 'seller', title: 'Empty shop floors, precision capabilities', turnover: '$50M - $60M', loss: '$4M - $8M', details: 'Possesses ultra-precise CNC machining. Idle floors causing operational losses.', transactions: 'Mills titanium to DoD spec under Vidur lock. Ships parts to Tier-2.' },
+            { id: 's2_buyer', label: 'Sypris Solutions\n(Tier-2 Defense)', group: 'buyer', title: 'Massive backlog, cannot finance aerospace metals', turnover: '$85M - $99M', loss: '$3M - $8M', details: 'Razor-thin margins with high CapEx debt. Cannot finance aerospace metals for Tier-1s.', transactions: 'Integrates forged parts into sub-assemblies for Lockheed Martin.' },
+            { id: 's2_offtaker', label: 'US DoD /\nLockheed Martin', group: 'offtaker', shape: 'star', title: 'AAA Sovereign Offtaker', details: 'Ultimate consumer of the defense components.', transactions: 'Settles invoices to Swarn Escrow, eliminating credit risk.' },
+
+            // SYNERGY 3: Secure Identity
+            { id: 's3_seller', label: 'K-One Tech\n(SMT Lines)', group: 'seller', title: 'Idle SMT assembly lines', turnover: 'RM 100M - 140M', loss: 'RM 8M - 20M', details: 'Advanced electronics & Bluetooth manufacturing lines sitting idle.', transactions: 'Assembles blank NFC chips. Subject to Vidur zero-trust flashing.' },
+            { id: 's3_buyer', label: 'Datasonic Group\n(ID Integrator)', group: 'buyer', title: 'Massive govt contracts, squeezed margins', turnover: 'RM 300M - 320M', loss: 'RM 15M - 20M', details: 'Holds national ID monopoly but suffocated by receivables and R&D.', transactions: 'Laminates secure chips into passports/IDs. Delivers to KDN.' },
+            { id: 's3_offtaker', label: 'KDN Malaysia\n(Immigration)', group: 'offtaker', shape: 'star', title: 'AAA Sovereign Offtaker', details: 'Ministry of Home Affairs.', transactions: 'Pays Swarn Escrow upon receipt of secure identity documents.' },
+
+            // SYNERGY 4: Renewable Energy
+            { id: 's4_seller', label: 'Sintercast AB\n(Heavy Foundry)', group: 'seller', title: '30% capacity, burning cash on thermal', turnover: '$12M - $18M', loss: '$1M - $3M', details: 'Heavy iron/steel casting. Operating below the 80% capacity threshold required for thermal profitability.', transactions: 'Rolls specialized steel and casts heavy nacelle gears at max capacity.' },
+            { id: 's4_buyer', label: 'Broadwind Inc.\n(Wind Towers)', group: 'buyer', title: 'High demand, crippled by high-interest debt', turnover: '$80M - $95M', loss: '$5M - $15M', details: 'Builds massive towers & gearing. Crippled by high-interest working capital revolvers.', transactions: 'Imports castings, integrates towers, and delivers to Wind Farms.' },
+            { id: 's4_offtaker', label: 'GE Renewable\nEnergy', group: 'offtaker', shape: 'star', title: 'Investment Grade Offtaker', details: 'Global leader in offshore and onshore wind infrastructure.', transactions: 'Pays Swarn Escrow, guaranteeing capital return.' },
+
+            // SYNERGY 5: Med Aero Composites
+            { id: 's5_seller', label: 'Fidia S.p.A.\n(Heavy Machining)', group: 'seller', title: 'Idle ultra-high-speed 5-axis CNCs', turnover: '€ 25M - 35M', loss: '€ 8M - 12M', details: 'Italian manufacturer of 5-axis CNCs suffering from European automotive re-tooling slump.', transactions: 'Sells machinery to Swarn SPV. Machinery deployed via lease.' },
+            { id: 's5_buyer', label: 'Airtificial\n(Aero-Structures)', group: 'buyer', title: 'Drowning in deferred CapEx for composites', turnover: '€ 85M - 98M', loss: '€ 8M - 15M', details: 'Spanish aerospace structures builder lacking cash for composite milling machines.', transactions: 'Leases Fidia CNCs via Swarn. Mills Airbus 3D structural ribs.' },
+            { id: 's5_offtaker', label: 'Airbus SE', group: 'offtaker', shape: 'star', title: 'Investment Grade Offtaker', details: 'European aerospace conglomerate.', transactions: 'Wires payment for composite ribs to Swarn Escrow.' },
+
+            // SYNERGY 6: NATO Drone
+            { id: 's6_seller', label: 'e-Novia S.p.A.\n(Robotics Mfg)', group: 'seller', title: 'Bleeding cash, lacks scaled manufacturing contracts', turnover: '€ 15M - 22M', loss: '€ 10M - 14M', details: 'Italian deep-tech robotics builder burning cash on R&D without scale.', transactions: 'Builds "Dumb Iron" UGVs. Subject to Vidur firmware flashing.' },
+            { id: 's6_buyer', label: 'Safe-T Group\n(Cyber Security)', group: 'buyer', title: 'Has NATO software, needs a hardware vector', turnover: '₪ 35M - 50M', loss: '₪ 25M - 40M', details: 'Israeli Zero-Trust Network Access (ZTNA) provider lacking physical hardware manufacturing.', transactions: 'Software payload deployed into UGVs securely via Vidur.' },
+            { id: 's6_offtaker', label: 'NATO NSPA', group: 'offtaker', shape: 'star', title: 'AAA Sovereign Offtaker', details: 'NATO Support and Procurement Agency.', transactions: 'Secures perimeter defense and wires payment to Swarn Escrow.' },
+
+            // SYNERGY 7: LEO Satellite
+            { id: 's7_seller', label: 'Endurance Motive\n(Power Systems)', group: 'seller', title: 'Starving for battery/BMS orders', turnover: '€ 8M - 14M', loss: '€ 3M - 6M', details: 'Spanish Li-ion battery and BMS manufacturer hit by slow EV adoption.', transactions: 'Manufactures military-grade power redundancy systems and BMS.' },
+            { id: 's7_buyer', label: 'Eurona Wireless\n(Telecom)', group: 'buyer', title: 'Has bandwidth rights, no cash for ground stations', turnover: '€ 25M - 35M', loss: '€ 10M - 18M', details: 'Holds LEO bandwidth rights but lacks CapEx for remote ground stations.', transactions: 'Integrates BMS into micro-datacenters and deploys ground stations.' },
+            { id: 's7_offtaker', label: 'ESA\n(Space Agency)', group: 'offtaker', shape: 'star', title: 'AAA Sovereign Offtaker', details: 'European Space Agency.', transactions: 'Provides multi-year operational payouts directly to Swarn Escrow.' },
+
+            // SYNERGY 8: Semiconductor WFE (NEW)
+            { id: 's8_seller', label: 'Amtech Systems\n(WFE Machinery)', group: 'seller', title: 'Thermal processing tools, low utilization', turnover: '$85M - $98M', loss: '$15M - $25M', details: 'US-based maker of semiconductor thermal/polishing tools facing macro CapEx delays.', transactions: 'Builds furnace equipment. Equipment flashed with Vidur IP controls.' },
+            { id: 's8_buyer', label: 'DNeX Bhd\n(SilTerra Foundry)', group: 'buyer', title: 'Legacy fab needing upgrades', turnover: '$250M - $280M', loss: '$25M - $30M', details: 'Malaysian foundry owner unable to secure loans for Wafer Fab Equipment upgrades.', transactions: 'Leases/Operates Amtech tools to produce high-margin SiC/MEMS chips.' },
+            { id: 's8_offtaker', label: 'Infineon / Bosch\n(Auto Chips)', group: 'offtaker', shape: 'star', title: 'Investment Grade Offtaker', details: 'Global automotive and industrial semiconductor consumers.', transactions: 'Pays Swarn Escrow for delivered SiC/MEMS wafers.' },
+
+            // SYNERGY 9: Offshore O&G Heavy Fabrication (NEW)
+            { id: 's9_seller', label: 'TH Heavy Eng.\n(Offshore Fab)', group: 'seller', title: 'Idle offshore fabrication yards', turnover: 'RM 50M - 60M', loss: 'RM 30M - 40M', details: 'Massive Malaysian offshore yards completely idle due to working capital drought.', transactions: 'Fabricates subsea structures and topsides using Series A materials.' },
+            { id: 's9_buyer', label: 'Sapura Energy\n(O&G Constructor)', group: 'buyer', title: 'Massive contracts, liquidity crisis', turnover: 'RM 4.2B+', loss: 'RM 500M+', details: 'O&G giant with massive Petronas order book but extreme liquidity crisis.', transactions: 'Executes offshore installation of the structures built by TH Heavy.' },
+            { id: 's9_offtaker', label: 'Petronas\n(National Oil)', group: 'offtaker', shape: 'star', title: 'AAA Sovereign Offtaker', details: 'Malaysian national oil company.', transactions: 'Issues master contract progress payments straight to Swarn Escrow.' },
+
+            // SYNERGY 10: SE Asia Semiconductor Backend (NEW)
+            { id: 's10_seller', label: 'Aemulus Holdings\n(ATE Systems)', group: 'seller', title: 'Idle RF/Mixed-Signal testers', turnover: '$8M - $14M', loss: '$4M - $8M', details: 'Malaysian Automated Test Equipment (ATE) maker suffering from low utilization.', transactions: 'Upgrades test handlers. Protected by Vidur zero-trust testing algorithms.' },
+            { id: 's10_buyer', label: 'Globetronics Tech\n(OSAT/Sensors)', group: 'buyer', title: 'Squeezed packaging margins', turnover: '$30M - $35M', loss: '$2M - $4M', details: 'Malaysian OSAT needing testing capacity upgrades but lacking CapEx.', transactions: 'Packages and tests AI/Auto chips using Aemulus machinery.' },
+            { id: 's10_offtaker', label: 'Infineon Tech\n(Global Fab)', group: 'offtaker', shape: 'star', title: 'AAA Blue-Chip', details: 'Massive global semiconductor manufacturer expanding in Kulim, Malaysia.', transactions: 'Offtakes tested packaged chips. Pays Swarn Escrow.' },
+
+            // SYNERGY 11: SE Asia Smart City IoT & Electronics (NEW)
+            { id: 's11_seller', label: 'Luster Industries\n(Precision Mfg)', group: 'seller', title: 'Idle plastic injection and EMS', turnover: '$38M - $45M', loss: '$3M - $6M', details: 'Precision plastic and electronics assembly in Kedah. Idle capacity.', transactions: 'Manufactures smart meter hardware. Vidur flashes secure telemetry keys.' },
+            { id: 's11_buyer', label: 'Techna-X Bhd\n(IoT Integrator)', group: 'buyer', title: 'Smart city contracts, low liquidity', turnover: '$12M - $15M', loss: '$8M - $10M', details: 'Malaysian tech firm with smart-grid IoT contracts but severe debt.', transactions: 'Integrates Luster hardware into municipal smart grids.' },
+            { id: 's11_offtaker', label: 'Tenaga Nasional\n(Sovereign Utility)', group: 'offtaker', shape: 'star', title: 'Sovereign Grade', details: 'National utility company of Malaysia.', transactions: 'Pays Swarn Escrow for smart grid infrastructure.' },
+
+            // SYNERGY 12: SE Asia Sovereign Maritime / Defense (NEW)
+            { id: 's12_seller', label: 'BHIC\n(Shipbuilding)', group: 'seller', title: 'Idle drydocks, massive legacy debt', turnover: '$30M - $35M', loss: '$5M - $8M', details: 'Boustead Heavy Ind. - Military shipyards in Lumut lacking working capital.', transactions: 'Fabricates Littoral Mission Ship (LMS) modules. Naval IP protected by Vidur.' },
+            { id: 's12_buyer', label: 'MMHE\n(Heavy Marine)', group: 'buyer', title: 'Massive yard, distressed financials', turnover: '$450M - $500M', loss: '$80M - $100M', details: 'Malaysia Marine & Heavy Engineering. Has massive drydocks but bleeding cash.', transactions: 'Assembles BHIC modules into complete naval vessels.' },
+            { id: 's12_offtaker', label: 'Royal Malaysian\nNavy (RMN)', group: 'offtaker', shape: 'star', title: 'AAA Sovereign Offtaker', details: 'Ministry of Defence Malaysia.', transactions: 'Issues sovereign milestone payments to Swarn Escrow.' },
+
+            // SYNERGY 13: SE Asia Advanced Telecom & PCB (NEW)
+            { id: 's13_seller', label: 'Jadason Ent.\n(PCB Mfg)', group: 'seller', title: 'Idle PCB drilling operations', turnover: '$15M - $25M', loss: '$3M - $7M', details: 'Singapore-based Printed Circuit Board manufacturer facing low tech orders.', transactions: 'Drills/routes 5G telecom boards. Shielded by Vidur defect-tracking.' },
+            { id: 's13_buyer', label: 'XOX Bhd\n(Telecom)', group: 'buyer', title: 'MVNO expanding infrastructure', turnover: '$55M - $65M', loss: '$8M - $10M', details: 'Malaysian Mobile Virtual Network Operator (MVNO) building private 5G networks.', transactions: 'Deploys Jadason PCBs into telecom base stations.' },
+            { id: 's13_offtaker', label: 'Maxis Bhd\n(Tier-1 Telco)', group: 'offtaker', shape: 'star', title: 'Investment Grade Offtaker', details: 'Leading Malaysian telecommunications provider.', transactions: 'Leases 5G base station capacity. Pays Swarn Escrow.' }
+        ];
+
+        // Define Edges (Relationships & Flows)
+        const edgesData = [
+            // Core Capital Flow
+            { from: 'funder', to: 'swarn', label: 'Capital Injection', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 3 },
+
+            // S1 Edges
+            { from: 'swarn', to: 's1_seller', label: 'Series A LCs\n(Cement/Steel)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's1_seller', to: 's1_buyer', label: 'Precast Pillars\n(WIP)', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's1_buyer', to: 's1_offtaker', label: 'Install & Deliver', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's1_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S2 Edges
+            { from: 'swarn', to: 's2_seller', label: 'Series A LCs\n(Titanium)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 'vidur', to: 's2_seller', label: 'CNC CAD Lock', color: {color: '#a855f7'}, font: {color: '#c084fc'}, arrows: 'to', dashes: true },
+            { from: 's2_seller', to: 's2_buyer', label: 'Machined Parts', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's2_buyer', to: 's2_offtaker', label: 'Integrated Assembly', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's2_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S3 Edges
+            { from: 'swarn', to: 's3_seller', label: 'Series A LCs\n(Silicon/Wafers)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 'vidur', to: 's3_seller', label: 'Govt Key Flash', color: {color: '#a855f7'}, font: {color: '#c084fc'}, arrows: 'to', dashes: true },
+            { from: 's3_seller', to: 's3_buyer', label: 'Secure Microchips', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's3_buyer', to: 's3_offtaker', label: 'Laminated Passports', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's3_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S4 Edges
+            { from: 'swarn', to: 's4_seller', label: 'Series A LCs\n(Steel Rolling)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's4_seller', to: 's4_buyer', label: 'Nacelle Gears/Towers', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's4_buyer', to: 's4_offtaker', label: 'Wind Farms', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's4_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S5 Edges
+            { from: 'swarn', to: 's5_seller', label: 'Machine Lease Buyout', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 'vidur', to: 's5_seller', label: '3D Aero CAD Stream', color: {color: '#a855f7'}, font: {color: '#c084fc'}, arrows: 'to', dashes: true },
+            { from: 's5_seller', to: 's5_buyer', label: 'Milled Composites', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's5_buyer', to: 's5_offtaker', label: 'Structural Ribs', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's5_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S6 Edges
+            { from: 'swarn', to: 's6_seller', label: 'Series A LCs\n(Electronics)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 'vidur', to: 's6_seller', label: 'NATO ZTNA Flash', color: {color: '#a855f7'}, font: {color: '#c084fc'}, arrows: 'to', dashes: true },
+            { from: 's6_seller', to: 's6_buyer', label: 'Hardware Drones', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's6_buyer', to: 's6_offtaker', label: 'Cyber-UGVs', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's6_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S7 Edges
+            { from: 'swarn', to: 's7_seller', label: 'Series A LCs\n(Li-ion Cells)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 'vidur', to: 's7_seller', label: 'BMS Remote Diag.', color: {color: '#a855f7'}, font: {color: '#c084fc'}, arrows: 'to', dashes: true },
+            { from: 's7_seller', to: 's7_buyer', label: 'BMS Power Systems', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's7_buyer', to: 's7_offtaker', label: 'Deployed Stations', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's7_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+            
+            // S8 Edges (NEW - Semiconductor)
+            { from: 'swarn', to: 's8_seller', label: 'Series A\n(CapEx Escrow)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 'vidur', to: 's8_seller', label: 'Digital Step-In Lock', color: {color: '#a855f7'}, font: {color: '#c084fc'}, arrows: 'to', dashes: true },
+            { from: 's8_seller', to: 's8_buyer', label: 'Shipped Furnace WFE', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's8_buyer', to: 's8_offtaker', label: 'SiC / MEMS Chips', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's8_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S9 Edges (NEW - O&G Heavy)
+            { from: 'swarn', to: 's9_seller', label: 'Series A\n(Steel/Fuel)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's9_seller', to: 's9_buyer', label: 'Fabricated Topsides', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's9_buyer', to: 's9_offtaker', label: 'Offshore Install', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's9_offtaker', to: 'swarn', label: 'Progress Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S10 Edges (Semiconductor Backend)
+            { from: 'swarn', to: 's10_seller', label: 'Series A LCs\n(Tester Components)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 'vidur', to: 's10_seller', label: 'Testing IP Lock', color: {color: '#a855f7'}, font: {color: '#c084fc'}, arrows: 'to', dashes: true },
+            { from: 's10_seller', to: 's10_buyer', label: 'Automated Test Equip.', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's10_buyer', to: 's10_offtaker', label: 'Packaged & Tested Wafers', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's10_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S11 Edges (Smart City IoT)
+            { from: 'swarn', to: 's11_seller', label: 'Series A LCs\n(Plastics/Circuits)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 'vidur', to: 's11_seller', label: 'Grid Telemetry Flash', color: {color: '#a855f7'}, font: {color: '#c084fc'}, arrows: 'to', dashes: true },
+            { from: 's11_seller', to: 's11_buyer', label: 'Smart Meter Nodes', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's11_buyer', to: 's11_offtaker', label: 'Grid Deployment', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's11_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S12 Edges (Maritime Defense)
+            { from: 'swarn', to: 's12_seller', label: 'Series A LCs\n(Naval Steel)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 'vidur', to: 's12_seller', label: 'Naval IP/CAD Lock', color: {color: '#a855f7'}, font: {color: '#c084fc'}, arrows: 'to', dashes: true },
+            { from: 's12_seller', to: 's12_buyer', label: 'Ship Hull Modules', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's12_buyer', to: 's12_offtaker', label: 'Commissioned Vessels', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's12_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 },
+
+            // S13 Edges (Telecom/PCB)
+            { from: 'swarn', to: 's13_seller', label: 'Series A LCs\n(Copper/Epoxy)', color: {color: '#3b82f6'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's13_seller', to: 's13_buyer', label: '5G Server PCBs', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's13_buyer', to: 's13_offtaker', label: 'Private 5G Base Stations', color: {color: '#94a3b8'}, font: {color: '#94a3b8'}, arrows: 'to' },
+            { from: 's13_offtaker', to: 'swarn', label: 'Final Payout', color: {color: '#3b82f6'}, font: {color: '#60a5fa'}, arrows: 'to', width: 2 }
+        ];
+
+        // --- VISUALIZATION SETUP ---
+
+        const container = document.getElementById('network-container');
+        
+        const data = {
+            nodes: new vis.DataSet(nodesData),
+            edges: new vis.DataSet(edgesData)
+        };
+
+        const options = {
+            nodes: {
+                shape: 'dot',
+                size: 20,
+                font: {
+                    color: '#f8fafc',
+                    face: 'Inter, sans-serif',
+                    size: 12,
+                    strokeWidth: 2,
+                    strokeColor: '#0f172a'
+                },
+                borderWidth: 2,
+                shadow: true
+            },
+            edges: {
+                width: 1.5,
+                smooth: {
+                    type: 'continuous',
+                    forceDirection: 'none',
+                    roundness: 0.3
+                },
+                font: {
+                    size: 10,
+                    face: 'Inter, sans-serif',
+                    align: 'middle',
+                    strokeWidth: 3,
+                    strokeColor: '#0f172a'
+                }
+            },
+            groups: {
+                core: {
+                    color: { background: '#eab308', border: '#ca8a04', hover: { background: '#fef08a', border: '#eab308' } },
+                    font: { color: '#ffffff' }
+                },
+                seller: {
+                    color: { background: '#ef4444', border: '#b91c1c', hover: { background: '#fca5a5', border: '#ef4444' } }
+                },
+                buyer: {
+                    color: { background: '#f97316', border: '#c2410c', hover: { background: '#fdba74', border: '#f97316' } }
+                },
+                offtaker: {
+                    color: { background: '#22c55e', border: '#15803d', hover: { background: '#86efac', border: '#22c55e' } }
+                }
+            },
+            physics: {
+                solver: 'forceAtlas2Based',
+                forceAtlas2Based: {
+                    gravitationalConstant: -150,
+                    centralGravity: 0.015,
+                    springLength: 250,
+                    springConstant: 0.04,
+                    damping: 0.09
+                },
+                stabilization: {
+                    iterations: 300,
+                    updateInterval: 25
+                }
+            },
+            interaction: {
+                hover: true,
+                tooltipDelay: 200,
+                zoomView: true,
+                dragView: true
+            }
+        };
+
+        // Initialize Network
+        const network = new vis.Network(container, data, options);
+
+        // Stabilize button logic
+        document.getElementById('stabilizeBtn').addEventListener('click', function() {
+            network.stabilize();
+        });
+
+        // --- INTERACTIVITY LOGIC ---
+
+        // Zoom Controls
+        document.getElementById('zoomInBtn').addEventListener('click', () => {
+            network.moveTo({ scale: network.getScale() * 1.5, animation: { duration: 300 } });
+        });
+        document.getElementById('zoomOutBtn').addEventListener('click', () => {
+            network.moveTo({ scale: network.getScale() / 1.5, animation: { duration: 300 } });
+        });
+        document.getElementById('fitBtn').addEventListener('click', () => {
+            network.fit({ animation: { duration: 300 } });
+        });
+
+        // Node Click Details Viewer
+        const detailsPanel = document.getElementById('node-details-panel');
+        const detailTitle = document.getElementById('detail-title');
+        const detailContent = document.getElementById('detail-content');
+
+        network.on("selectNode", function (params) {
+            const nodeId = params.nodes[0];
+            const node = data.nodes.get(nodeId);
+            
+            if(node) {
+                detailTitle.textContent = node.label.replace(/\n/g, ' ');
+                
+                let htmlContent = '';
+                
+                if (node.turnover && node.loss) {
+                    htmlContent += `
+                        <div class="grid grid-cols-2 gap-2 bg-slate-800 p-2 rounded border border-slate-600 mb-2">
+                            <div><span class="text-xs text-slate-400 block font-semibold">Turnover (2Y)</span><span class="font-mono text-blue-400 font-bold">${node.turnover}</span></div>
+                            <div><span class="text-xs text-slate-400 block font-semibold">Losses (2Y)</span><span class="font-mono text-red-400 font-bold">${node.loss}</span></div>
+                        </div>
+                    `;
+                }
+                
+                if (node.details) {
+                    htmlContent += `<div><span class="font-semibold text-slate-200 block border-b border-slate-700 mb-1">Entity Profile</span> <span class="leading-snug">${node.details}</span></div>`;
+                }
+                
+                if (node.transactions) {
+                    htmlContent += `<div class="mt-2"><span class="font-semibold text-emerald-400 block border-b border-slate-700 mb-1">Target Transactions</span> <span class="leading-snug">${node.transactions}</span></div>`;
+                }
+                
+                detailContent.innerHTML = htmlContent;
+                detailsPanel.classList.remove('hidden');
+            }
+        });
+
+        network.on("deselectNode", function () {
+            detailsPanel.classList.add('hidden');
+        });
+
+    </script>
+</body>
+</html>
